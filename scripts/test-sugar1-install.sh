@@ -556,5 +556,22 @@ fi
 assert_contains "tweaks forwards --release-dir, --cache-dir, --no-gpu, --no-launcher, and --no-widevine" \
   "${tweaks_args_log}" "--release-dir ${work}/tweaks-wd/release --cache-dir ${work}/tweaks-wd/downloads --no-gpu --no-launcher --no-widevine"
 
+# 23. --flash forwards --battery-confirmed to flash-lineage.sh only when asked.
+mkdir -p "${work}/flash-wd/images" "${work}/flash-wd/stock"
+: > "${prep_log}"
+rc=0
+bash "${repo}/scripts/sugar1-install.sh" --flash --battery-confirmed --workdir "${work}/flash-wd" \
+  </dev/null > "${out}" 2>&1 || rc=$?
+assert_contains "flash forwards --battery-confirmed to preflight" "${prep_log}" \
+  "--preflight --images ${work}/flash-wd/images --stock ${work}/flash-wd/stock --battery-confirmed"
+: > "${prep_log}"
+bash "${repo}/scripts/sugar1-install.sh" --flash --workdir "${work}/flash-wd" \
+  </dev/null > "${out}" 2>&1 || true
+if grep -q -- "--battery-confirmed" "${prep_log}"; then
+  bad "flash passed --battery-confirmed without being asked"
+else
+  ok "flash omits --battery-confirmed unless asked"
+fi
+
 printf '\n%s passed, %s failed\n' "${pass}" "${fail}"
 [[ "${fail}" -eq 0 ]]
