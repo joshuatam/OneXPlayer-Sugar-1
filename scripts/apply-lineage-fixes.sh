@@ -7,9 +7,9 @@
 #   and the Sugar Console icon when you pass the real APK.
 #
 # Root needed (Magisk, with com.android.shell granted):
-#   display overlays, bottom 3-button patch, permanent device identity,
-#   serial-console stop, lower-screen rotation loop, and the Sugar Console
-#   crash stop.
+#   display overlays, bottom 3-button patch, gamepad back-button keylayout,
+#   permanent device identity, serial-console stop, lower-screen rotation
+#   loop, and the Sugar Console crash stop.
 #
 # After it finishes, reboot once. The overlays and the launcher patch
 # load on that boot. The other pieces are already in effect.
@@ -90,14 +90,15 @@ if [[ -n "${overlays_zip}" ]]; then
 fi
 "${here}/fix-display-overlays.sh" "${display_args[@]}"
 "${here}/fix-nav-bar-bottom.sh"
+"${here}/fix-back-button.sh"
 "${here}/fix-device-identity.sh"
 "${here}/disable-serial-console.sh"
 "${here}/sync-lower-panel-rotation.sh"
 "${here}/stop-sugar-console-crash.sh"
 
 cat << 'EOF'
-Reboot once. The display overlays and the bottom-button launcher patch
-load on that boot. Device identity then reaches Zygote and every app.
-Keyboard, 3-button mode, serial-console stop, lower screen, and the Sugar
-Console crash stop are already in effect.
+Reboot once. The display overlays, the bottom-button launcher patch, and
+the gamepad back-button keylayout load on that boot. Device identity then
+reaches Zygote and every app. Keyboard, 3-button mode, serial-console stop,
+lower screen, and the Sugar Console crash stop are already in effect.
 EOF
