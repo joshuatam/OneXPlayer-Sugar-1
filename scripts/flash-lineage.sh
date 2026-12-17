@@ -118,7 +118,10 @@ verify_images() {
 }
 
 adb_one() { [[ -n "${ADB}" ]] && "${ADB}" devices | awk 'NR>1 && $2=="device" {print $1}'; }
-fb_one() { "${FASTBOOT}" devices | awk '$2=="fastboot" {print $1}'; }
+# fastboot devices reports state 'fastboot' in the bootloader and 'fastbootd'
+# in userspace fastboot. Both are this unit; the check_* helpers below tell
+# the two modes apart by is-userspace, not by this column.
+fb_one() { "${FASTBOOT}" devices | awk '$2=="fastboot" || $2=="fastbootd" {print $1}'; }
 
 require_one_adb() {
   local -a list
@@ -134,22 +137,30 @@ require_one_fb() {
   printf '%s' "${list[0]}"
 }
 
-# fastboot prints getvar on stderr, and some versions prefix the name with
-# "getvar:". Both forms are accepted.
+# fastboot prints getvar on stderr, and versions differ on the prefix:
+# "getvar:name:", "name:", or "(bootloader) name:" for `getvar all`. All three
+# forms are accepted.
 fb_getvar() {
   local name="$1" out
   out="$("${FASTBOOT}" -s "${fb}" getvar "${name}" 2>&1 || true)"
-  printf '%s\n' "${out}" | sed -n -E "s/^(getvar:)?${name}:[[:space:]]*//p" | tail -n 1
+  printf '%s\n' "${out}" | sed -n -E "s/^(\(bootloader\) )?(getvar:)?${name}:[[:space:]]*//p" | tail -n 1
 }
 
-wait_for_fb() {
-  local tries=0
+wait_for_fb() { # [bootloader|fastbootd]
+  local want="${1:-}" tries=0 serial userspace
   while [[ "${tries}" -lt 60 ]]; do
-    if [[ -n "$(fb_one)" ]]; then return 0; fi
+    serial="$(fb_one | head -n 1 || true)"
+    if [[ -n "${serial}" ]]; then
+      if [[ -z "${want}" ]]; then return 0; fi
+      fb="${serial}"
+      userspace="$(fb_getvar is-userspace)"
+      if [[ "${want}" == "fastbootd" && "${userspace}" == "yes" ]]; then return 0; fi
+      if [[ "${want}" == "bootloader" && "${userspace}" != "yes" ]]; then return 0; fi
+    fi
     tries=$(( tries + 1 ))
     sleep 2
   done
-  die "no fastboot device after 120 seconds"
+  die "no fastboot device in ${want:-any mode} after 120 seconds"
 }
 
 wait_for_android() {
@@ -176,7 +187,7 @@ save_getvar_all() {
 
 part_size() {
   local name="$1" v
-  v="$(sed -n -E "s/^(getvar:)?partition-size:${name}:[[:space:]]*//p" "${all}" | tail -n 1)"
+  v="$(sed -n -E "s/^(\(bootloader\) )?(getvar:)?partition-size:${name}:[[:space:]]*//p" "${all}" | tail -n 1)"
   [[ -n "${v}" ]] || return 1
   [[ "${v}" =~ ^(0x)?[0-9a-fA-F]+$ ]] || return 1
   printf '%s' "$(( v ))"
@@ -214,7 +225,9 @@ check_battery() {
 }
 
 check_bootloader() {
-  local unlocked cur
+  local unlocked cur userspace
+  userspace="$(fb_getvar is-userspace)"
+  [[ "${userspace}" != "yes" ]] || die "fastboot is in fastbootd, not the bootloader; the bootloader phase is not writable here"
   unlocked="$(fb_getvar unlocked)"
   cur="$(fb_getvar current-slot)"
   [[ "${unlocked}" == "yes" ]] || \
@@ -241,18 +254,14 @@ check_fastbootd() {
 check_layout() {
   local p super used cow_sum free_now free_after cur_system need
   local -a parts found_cows
-  mapfile -t parts < <(sed -n -E 's/^(getvar:)?partition-size:([^:]+):.*/\2/p' "${all}" | sort -u)
+  mapfile -t parts < <(sed -n -E 's/^(\(bootloader\) )?(getvar:)?partition-size:([^:]+):.*/\3/p' "${all}" | sort -u)
   [[ "${#parts[@]}" -gt 0 ]] || die "${all} lists no partitions"
+  # getvar all lists every physical *_b partition too (abl_b, boot_b, ...),
+  # so only the cow set can be compared as a whole. The logical partitions the
+  # release pins are checked individually below via part_size.
   for p in "${parts[@]}"; do
     case "${p}" in
       *-cow) found_cows+=("${p}") ;;
-    esac
-    case "${p}" in
-      *_b|*_b-cow)
-        case " ${cows} ${logical_partitions} " in
-          *" ${p} "*) : ;;
-          *) die "getvar all lists ${p}, which this release does not know. The super layout is not the one SETUP.md measured." ;;
-        esac ;;
     esac
   done
   local expected_sorted found_sorted
@@ -390,7 +399,7 @@ do_apply() {
     [[ "${battery_confirmed}" -eq 1 ]] || \
       die "the battery cannot be read from fastboot. Pass --battery-confirmed once you have checked it is above 30% and on AC."
   fi
-  wait_for_fb
+  wait_for_fb bootloader
   fb="$(require_one_fb)"
   check_bootloader
   save_getvar_all bootloader
@@ -403,13 +412,13 @@ do_apply() {
   # same command against the stock image, and was not exercised on that run.
   say "-- inspecting super from fastbootd before any write"
   fb_reboot fastboot
-  wait_for_fb
+  wait_for_fb fastbootd
   fb="$(require_one_fb)"
   check_fastbootd
   save_getvar_all fastbootd-before
   check_layout
   fb_reboot bootloader
-  wait_for_fb
+  wait_for_fb bootloader
   fb="$(require_one_fb)"
   check_bootloader
 
@@ -420,7 +429,7 @@ do_apply() {
   fb_flash bootloader vbmeta_system_b "${images}/vbmeta_system_disabled.img"
   fb_flash bootloader vbmeta_b "${images}/vbmeta_disabled.img"
   fb_reboot fastboot
-  wait_for_fb
+  wait_for_fb fastbootd
   fb="$(require_one_fb)"
   check_fastbootd
   save_getvar_all fastbootd
@@ -466,7 +475,7 @@ do_restore() {
   fb_resize_system "${stock_system_img_bytes}"
   fb_flash fastbootd system_b "${stock}/system.img"
   fb_reboot bootloader
-  wait_for_fb
+  wait_for_fb bootloader
   fb="$(require_one_fb)"
   check_bootloader
   fb_flash bootloader vendor_boot_b "${stock}/vendor_boot.img"

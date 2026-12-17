@@ -16,6 +16,7 @@ no_gpu=0
 no_launcher=0
 no_widevine=0
 widevine_apex=""
+battery_confirmed=0
 next_step=""
 
 usage() {
@@ -26,7 +27,7 @@ Usage:
   scripts/sugar1-install.sh [--doctor] [--workdir DIR]
   scripts/sugar1-install.sh --prepare --ota OTA.zip [--gsi GSI.tar.gz] [--workdir DIR]
   scripts/sugar1-install.sh --unlock-check
-  scripts/sugar1-install.sh --flash [--workdir DIR]
+  scripts/sugar1-install.sh --flash [--battery-confirmed] [--workdir DIR]
   scripts/sugar1-install.sh --magisk [--workdir DIR] [--magisk-apk APK]
   scripts/sugar1-install.sh --tweaks [--workdir DIR] [--no-gpu] [--no-launcher] [--no-widevine]
 
@@ -62,6 +63,7 @@ while [[ $# -gt 0 ]]; do
     --no-gpu) no_gpu=1; shift ;;
     --no-launcher) no_launcher=1; shift ;;
     --no-widevine) no_widevine=1; shift ;;
+    --battery-confirmed) battery_confirmed=1; shift ;;
     --widevine-apex) [[ $# -ge 2 ]] || die "--widevine-apex needs a file"; widevine_apex="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -438,14 +440,16 @@ do_flash() {
   require_lock
   [[ -d "${workdir}/images" ]] || die "missing ${workdir}/images; run --prepare first"
   [[ -d "${workdir}/stock" ]] || die "missing ${workdir}/stock; run --prepare first"
-  "${here}/flash-lineage.sh" --preflight --images "${workdir}/images" --stock "${workdir}/stock"
+  local -a fb_args=(--images "${workdir}/images" --stock "${workdir}/stock")
+  [[ "${battery_confirmed}" -eq 0 ]] || fb_args+=(--battery-confirmed)
+  "${here}/flash-lineage.sh" --preflight "${fb_args[@]}"
   [[ -t 0 ]] || die "--flash is interactive; run it from a terminal and type WIPE to confirm userdata erasure"
   local confirmation
   say ""
   say "WARNING: flashing erases userdata and metadata. Slot A is not a fallback."
   read -r -p "Type WIPE to confirm userdata erasure: " confirmation
   [[ "${confirmation}" == "WIPE" ]] || die "confirmation did not match WIPE; nothing was flashed"
-  "${here}/flash-lineage.sh" --apply --images "${workdir}/images" --stock "${workdir}/stock" --wipe-userdata
+  "${here}/flash-lineage.sh" --apply "${fb_args[@]}" --wipe-userdata
 }
 
 list_device_patched() { # serial

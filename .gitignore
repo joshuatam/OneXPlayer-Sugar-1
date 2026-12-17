@@ -1,5 +1,7 @@
 # Release assets are attached to the GitHub release. They are not source.
 release/*.zip
+# Locally downloaded stock OTA, never source.
+otapackage.zip
 release/*.apk
 
 # Local signing keys, credentials, and logs — never commit.
@@ -10,6 +12,8 @@ release/*.apk
 *.pem
 *.pass
 *.log
+# fastboot getvar-all dumps that flash-lineage.sh writes next to its log
+flash-lineage-*.log.getvar-all.*
 
 # Private local AI agent instructions and hidden tooling folders — never commit.
 AGENTS.md

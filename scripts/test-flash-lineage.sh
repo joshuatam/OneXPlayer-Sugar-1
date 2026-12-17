@@ -91,7 +91,8 @@ cmd="${1:-}"; shift || true
 mode="$(cat "${state}/mode" 2>/dev/null || echo none)"
 case "${cmd}" in
   devices)
-    if [[ "${mode}" == "bootloader" || "${mode}" == "fastbootd" ]]; then printf 'stubsn\tfastboot\n'; fi
+    if [[ "${mode}" == "bootloader" ]]; then printf 'stubsn\tfastboot\n'; fi
+    if [[ "${mode}" == "fastbootd" ]]; then printf 'stubsn\tfastbootd\n'; fi
     ;;
   getvar)
     name="${1:-}"
@@ -142,24 +143,25 @@ is-userspace: no
 snapshot-update-status: none
 VARS
   cat > "${work}/state/getvar-all" <<'ALL'
-getvar:unlocked: yes
-getvar:current-slot: b
-getvar:is-userspace: yes
-getvar:snapshot-update-status: none
-getvar:partition-size:super: 0x3e8
-getvar:partition-size:system_b: 0x64
-getvar:partition-size:vendor_b: 0xc8
-getvar:partition-size:product_b: 0x64
-getvar:partition-size:system_ext_b: 0x64
-getvar:partition-size:vendor_dlkm_b: 0x32
-getvar:partition-size:system_dlkm_b: 0x32
-getvar:partition-size:odm_b: 0x32
-getvar:partition-size:system_b-cow: 0x32
-getvar:partition-size:vendor_b-cow: 0x32
-getvar:partition-size:product_b-cow: 0x32
-getvar:partition-size:system_ext_b-cow: 0x32
-getvar:partition-size:system_dlkm_b-cow: 0x32
-getvar:partition-size:odm_b-cow: 0x32
+(bootloader) unlocked: yes
+(bootloader) partition-size:abl_b: 0x10
+(bootloader) current-slot: b
+(bootloader) is-userspace: yes
+(bootloader) snapshot-update-status: none
+(bootloader) partition-size:super: 0x3e8
+(bootloader) partition-size:system_b: 0x64
+(bootloader) partition-size:vendor_b: 0xc8
+(bootloader) partition-size:product_b: 0x64
+(bootloader) partition-size:system_ext_b: 0x64
+(bootloader) partition-size:vendor_dlkm_b: 0x32
+(bootloader) partition-size:system_dlkm_b: 0x32
+(bootloader) partition-size:odm_b: 0x32
+(bootloader) partition-size:system_b-cow: 0x32
+(bootloader) partition-size:vendor_b-cow: 0x32
+(bootloader) partition-size:product_b-cow: 0x32
+(bootloader) partition-size:system_ext_b-cow: 0x32
+(bootloader) partition-size:system_dlkm_b-cow: 0x32
+(bootloader) partition-size:odm_b-cow: 0x32
 ALL
 }
 
@@ -237,15 +239,15 @@ no_writes "locked bootloader"
 reset_state
 echo bootloader > "${work}/state/mode"
 sed -i 's/^snapshot-update-status: .*/snapshot-update-status: merging/' "${work}/state/vars"
-sed -i 's/^getvar:snapshot-update-status: .*/getvar:snapshot-update-status: merging/' "${work}/state/getvar-all"
+sed -i 's/snapshot-update-status: none/snapshot-update-status: merging/' "${work}/state/getvar-all"
 refused "an active snapshot is refused" "not a leftover" --apply "${images[@]}" --wipe-userdata --battery-confirmed
 no_writes "active snapshot"
 
 # 9. A partition this release does not know.
 reset_state
 echo bootloader > "${work}/state/mode"
-echo 'getvar:partition-size:vendor_dlkm_b-cow: 0x32' >> "${work}/state/getvar-all"
-refused "an unknown partition is refused" "does not know" --apply "${images[@]}" --wipe-userdata --battery-confirmed
+echo '(bootloader) partition-size:vendor_dlkm_b-cow: 0x32' >> "${work}/state/getvar-all"
+refused "an unknown cow partition is refused" "cow partitions are" --apply "${images[@]}" --wipe-userdata --battery-confirmed
 no_writes "unknown partition"
 
 # 10. A cow partition that is missing.
@@ -258,7 +260,7 @@ no_writes "missing cow"
 # 11. system_b is not the stock size.
 reset_state
 echo bootloader > "${work}/state/mode"
-sed -i 's/^getvar:partition-size:system_b: .*/getvar:partition-size:system_b: 0x6e/' "${work}/state/getvar-all"
+sed -i 's/partition-size:system_b: .*/partition-size:system_b: 0x6e/' "${work}/state/getvar-all"
 refused "a resized system_b is refused" "expects the stock" --apply "${images[@]}" --wipe-userdata --battery-confirmed
 no_writes "resized system_b"
 

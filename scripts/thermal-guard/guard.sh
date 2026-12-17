@@ -72,7 +72,7 @@ log() {
 resolve_zones() {
   ZONES=""
   for z in /sys/class/thermal/thermal_zone*; do
-    read -r t <"$z/type" 2>/dev/null || continue
+    read -r t 2>/dev/null <"$z/type" || continue
     case "$t" in
       cpuss-* | cpu-[0-9]* | gpuss-*) ZONES="$ZONES $z" ;;
     esac
@@ -84,7 +84,7 @@ resolve_zones() {
 resolve_fan() {
   FAN="$HWMON_ROOT/hwmon0/fan1_state"
   for rf_h in "$HWMON_ROOT"/hwmon*; do
-    read -r rf_name <"$rf_h/name" 2>/dev/null || continue
+    read -r rf_name 2>/dev/null <"$rf_h/name" || continue
     [ "$rf_name" = pwmfan ] || continue
     [ -f "$rf_h/fan1_state" ] || continue
     FAN="$rf_h/fan1_state"
@@ -106,7 +106,7 @@ read_temp() {
   hottest=0
   valid=0
   for z in $ZONES; do
-    read -r v <"$z/temp" 2>/dev/null || continue
+    read -r v 2>/dev/null <"$z/temp" || continue
     case "$v" in '' | *[!0-9-]*) continue ;; esac
     [ "$v" -le 1000 ] && continue
     [ "$v" -ge 150000 ] && continue
@@ -534,7 +534,7 @@ resolve_fan
 
 if [ "${1:-}" = "--status" ]; then
   read_temp
-  read -r fan <"$FAN" 2>/dev/null || fan=unknown
+  read -r fan 2>/dev/null <"$FAN" || fan=unknown
   echo "zones=$(echo $ZONES | wc -w) hottest=$hottest fan=$fan clamped=$([ -f "$SAVE" ] && echo yes || echo no)"
   exit 0
 fi
@@ -1161,7 +1161,10 @@ if [ "${1:-}" = "--selftest" ]; then
   # survives a reboot, and the next boot reuses the number for something
   # else. That once left the guard unstarted with its pid file pointing at a
   # vendor daemon.
-  printf "#!/system/bin/sh\nsleep 30\n" >"$fake/decoy.sh"
+  # The decoy's sleep must not hold this run's stdout open: killing the
+  # decoy leaves the sleep as an orphan, and adb (or any pipe) would wait the
+  # full 30 seconds for it to close the writer.
+  printf "#!/system/bin/sh\nsleep 30 >/dev/null 2>&1\n" >"$fake/decoy.sh"
   sh "$fake/decoy.sh" &
   decoy=$!
   # The child carries this run's command line until its own exec completes.
@@ -1211,7 +1214,10 @@ if [ "${1:-}" = "--selftest" ]; then
   find_guard
   expect "pid file holding text" "$guard_pid" ""
   PIDFILE=$saved_pidfile
-  kill "$decoy" 2>/dev/null
+  # SIGKILL, not SIGTERM: mksh's sh defers SIGTERM while its sleep child is
+  # running, so a polite kill left the decoy - and this run's stdout, which it
+  # holds - alive for the full 30 seconds.
+  kill -9 "$decoy" 2>/dev/null
   wait "$decoy" 2>/dev/null
 
   # --- a clamp resumed at start ---
@@ -1326,7 +1332,7 @@ while :; do
 
   # The helper's heartbeat is read every poll, with no fork, so a dead helper
   # is noticed in about five seconds rather than fifty.
-  read -r beat <"$HELPER_BEAT" 2>/dev/null || beat=""
+  read -r beat 2>/dev/null <"$HELPER_BEAT" || beat=""
   helper_liveness "$beat" "$last_beat"
   last_beat="$beat"
 
