@@ -17,16 +17,21 @@ if [[ -z "${ADB}" ]]; then
 fi
 
 pkg=local.onexsugar.haak
+real=0
+"${ADB}" shell pm path com.blingame.haak.onesugar >/dev/null 2>&1 && real=1
 if "${ADB}" shell pm path "${pkg}" >/dev/null 2>&1; then
+  # Never remove the stub when the game is missing, and do nothing when
+  # neither is installed (a clean Lineage install has neither).
+  if [[ "${real}" -eq 0 ]]; then
+    echo "com.blingame.haak.onesugar is not installed. Install the HAAK apk. Do not install the shortcut stub." >&2
+    exit 1
+  fi
   "${ADB}" uninstall "${pkg}"
   echo "Removed ${pkg}."
 else
   echo "${pkg} is not installed."
 fi
 
-if "${ADB}" shell pm path com.blingame.haak.onesugar >/dev/null 2>&1; then
+if [[ "${real}" -eq 1 ]]; then
   echo "com.blingame.haak.onesugar is still installed."
-else
-  echo "com.blingame.haak.onesugar is not installed. Install the HAAK apk. Do not install the shortcut stub." >&2
-  exit 1
 fi
